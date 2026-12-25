@@ -65,26 +65,55 @@ enum KeywordStore {
         return false
     }
 
+    /// Kısa kurallarda (mt2 gibi) boşluk/noktalama yok sayılırsa masum
+    /// metinlerde yanlış eşleşme olabilir; bu yüzden "sıkıştırılmış" arama
+    /// yalnızca bu uzunluktan itibaren uygulanır.
+    private static let minLengthForSqueezedMatch = 4
+
     static func matches(_ messageBody: String) -> Bool {
         let body = normalize(messageBody)
+        let squeezedBody = squeeze(body)
+
         return load().contains { keyword in
             let needle = normalize(keyword)
-            return !needle.isEmpty && body.contains(needle)
+            guard !needle.isEmpty else { return false }
+
+            if body.contains(needle) { return true }
+
+            // "m e t i n 2", "m.e.t.i.n.2", "m-e-t-i-n-2" gibi araya karakter
+            // serpiştirilmiş yazımları yakalamak için harf/rakam dışındaki her
+            // şey atılmış hâlde de bakılır.
+            let squeezedNeedle = squeeze(needle)
+            guard squeezedNeedle.count >= minLengthForSqueezedMatch else { return false }
+            return squeezedBody.contains(squeezedNeedle)
         }
     }
 
-    /// Türkçe İ/I/ı/i harflerinin hepsini tek forma indirger, ardından diğer
-    /// harfler için standart büyük/küçük harf ve aksan farkını yok sayar.
-    /// Böylece "metin2", "Metin2", "METİN2", "metın2" hepsi aynı kural sayılır.
+    /// Metni tek bir karşılaştırma biçimine indirger:
+    /// 1. Türkçe İ/I/ı/i ayrımını kaldırır.
+    /// 2. Reklamcıların filtre atlatmak için kullandığı rakam/sembol
+    ///    benzetmelerini harfe çevirir (m3t1n2 -> metin2, met!n2 -> metin2).
+    /// 3. Kalan harflerde büyük/küçük harf ve aksan farkını yok sayar.
     private static func normalize(_ s: String) -> String {
-        let turkishIFolded = String(s.map { char -> Character in
+        let mapped = String(s.map { char -> Character in
             switch char {
-            case "İ", "I", "ı", "i":
-                return "i"
-            default:
-                return char
+            case "İ", "I", "ı", "i", "1", "!", "|": return "i"
+            case "0": return "o"
+            case "3": return "e"
+            case "4", "@": return "a"
+            case "5", "$": return "s"
+            case "7": return "t"
+            case "8": return "b"
+            case "9": return "g"
+            default: return char
             }
         })
-        return turkishIFolded.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US"))
+        return mapped.folding(options: [.diacriticInsensitive, .caseInsensitive],
+                              locale: Locale(identifier: "en_US"))
+    }
+
+    /// Harf ve rakam dışındaki her şeyi atar.
+    private static func squeeze(_ s: String) -> String {
+        String(s.filter { $0.isLetter || $0.isNumber })
     }
 }
