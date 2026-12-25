@@ -45,7 +45,7 @@ targets:
     info:
       path: MessageFilterExtension/Info.plist
       properties:
-        CFBundleDisplayName: MessageFilterExtension
+        CFBundleDisplayName: SC Message Blocker
         NSExtension:
           NSExtensionPointIdentifier: com.apple.identitylookup.message-filter
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).MessageFilterExtension
