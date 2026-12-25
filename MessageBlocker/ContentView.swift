@@ -4,15 +4,16 @@ struct ContentView: View {
     @State private var keywords: [String] = KeywordStore.load()
     @State private var newKeyword: String = ""
     @State private var block0850: Bool = KeywordStore.isBlocking0850()
+    @State private var blockAds: Bool = KeywordStore.isBlockingAds()
     @State private var testText: String = ""
     @FocusState private var inputFocused: Bool
     @FocusState private var testFocused: Bool
 
-    /// Deneme kutusuna yazılan metne hangi kuralın takıldığı.
+    /// Deneme kutusuna yazılan metnin hangi kurala takıldığı.
     private var testMatch: String? {
         let trimmed = testText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
-        return KeywordStore.matchingKeyword(in: trimmed)
+        return KeywordStore.blockReason(sender: nil, body: trimmed)
     }
 
     private var trimmedInput: String {
@@ -20,7 +21,7 @@ struct ContentView: View {
     }
 
     private var activeRuleCount: Int {
-        keywords.count + (block0850 ? 1 : 0)
+        keywords.count + (block0850 ? 1 : 0) + (blockAds ? 1 : 0)
     }
 
     private var isDuplicate: Bool {
@@ -132,6 +133,21 @@ struct ContentView: View {
                 KeywordStore.setBlocking0850(newValue)
             }
 
+            Divider()
+
+            Toggle(isOn: $blockAds) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Ticari reklam SMS'leri")
+                        .font(.body.weight(.medium))
+                    Text("Reklam SMS'leri yasa gereği içinde bir ret satırı taşır (“Red … yaz … gönder”, “İYS”). Bu satırı taşıyan mesajlar, markası ne olursa olsun engellenir. Banka kodu, kargo ve randevu mesajlarında bu satır bulunmaz.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .tint(Color.accentBlue)
+            .onChange(of: blockAds) { _, newValue in
+                KeywordStore.setBlockingAds(newValue)
+            }
         }
         .padding(16)
         .cardStyle()
@@ -260,7 +276,7 @@ struct ContentView: View {
                         icon: "nosign",
                         tint: .red,
                         title: "Bu mesaj engellenir",
-                        detail: "“\(matched)” kuralına takıldı. İstenmeyen klasörüne düşer, bildirim gelmez."
+                        detail: "\(matched). İstenmeyen klasörüne düşer, bildirim gelmez."
                     )
                 } else {
                     testResult(

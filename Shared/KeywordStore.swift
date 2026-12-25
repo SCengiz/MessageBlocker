@@ -52,17 +52,73 @@ enum KeywordStore {
         return digits.hasPrefix("90850") || digits.hasPrefix("0850") || digits.hasPrefix("850")
     }
 
+    // MARK: - Ticari reklam SMS'i engelleme
+
+    private static let blockAdsKey = "blockCommercialAds"
+
+    static func isBlockingAds() -> Bool {
+        if let shared = sharedDefaults?.object(forKey: blockAdsKey) as? Bool {
+            return shared
+        }
+        if let local = UserDefaults.standard.object(forKey: blockAdsKey) as? Bool {
+            return local
+        }
+        return true // varsayılan olarak açık
+    }
+
+    static func setBlockingAds(_ enabled: Bool) {
+        sharedDefaults?.set(enabled, forKey: blockAdsKey)
+        UserDefaults.standard.set(enabled, forKey: blockAdsKey)
+    }
+
+    /// Türkiye'de ticari elektronik ileti göndermek, mesajın içinde bir "ret"
+    /// (çıkış) yolu bulundurmayı zorunlu kılıyor: "Red SBEL yaz 4609 gönder",
+    /// "Red için ... yazınız", "İYS" gibi. Banka kodu, kargo bildirimi, randevu
+    /// hatırlatması gibi ticari olmayan mesajlar bu satırı taşımaz. Reklamın
+    /// hangi markayı andığından bağımsız çalıştığı için kelime kovalamaktan
+    /// çok daha dayanıklı bir iz.
+    static func looksLikeCommercialAd(_ body: String) -> Bool {
+        let text = normalize(body)
+
+        if containsWord(text, "iys") { return true }
+        if text.contains("ticari ileti") { return true }
+        if text.contains("almak istemiyorsaniz") { return true }
+        if text.contains("iletisime kapat") { return true }
+
+        // "RED/RET ... yaz / gönder" kalıbı. "red" tam kelime olarak aranır,
+        // yoksa "kredi" gibi masum kelimeler yanlışlıkla eşleşir.
+        let hasOptOutWord = containsWord(text, "red") || containsWord(text, "ret")
+        let hasSendVerb = text.contains("yaz") || text.contains("gonder") || text.contains("gnder")
+        return hasOptOutWord && hasSendVerb
+    }
+
+    /// Kelimeyi harf/rakam sınırlarına saygı duyarak arar.
+    private static func containsWord(_ text: String, _ word: String) -> Bool {
+        text.split(whereSeparator: { !($0.isLetter || $0.isNumber) })
+            .contains { String($0) == word }
+    }
+
     // MARK: - Eşleştirme
 
     /// Mesajın engellenmesi gerekip gerekmediğini söyler.
     static func shouldBlock(sender: String?, body: String?) -> Bool {
+        blockReason(sender: sender, body: body) != nil
+    }
+
+    /// Mesajın neden engellendiğini okunur biçimde döndürür; engellenmiyorsa nil.
+    /// Uygulamadaki deneme kutusu bunu gösteriyor.
+    static func blockReason(sender: String?, body: String?) -> String? {
         if isBlocking0850(), let sender, isSender0850(sender) {
-            return true
+            return "0850 ile başlayan numara kuralı"
         }
-        if let body, matches(body) {
-            return true
+        guard let body else { return nil }
+        if let keyword = matchingKeyword(in: body) {
+            return "“\(keyword)” kelime kuralı"
         }
-        return false
+        if isBlockingAds(), looksLikeCommercialAd(body) {
+            return "Ticari reklam SMS'i (içinde yasal ret satırı var)"
+        }
+        return nil
     }
 
     /// Kısa kurallarda (mt2 gibi) boşluk/noktalama yok sayılırsa masum
