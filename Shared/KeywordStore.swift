@@ -71,10 +71,16 @@ enum KeywordStore {
     private static let minLengthForSqueezedMatch = 4
 
     static func matches(_ messageBody: String) -> Bool {
+        matchingKeyword(in: messageBody) != nil
+    }
+
+    /// Mesaja hangi kuralın takıldığını söyler; hiçbiri takılmazsa nil döner.
+    /// Uygulamadaki deneme kutusu bunu kullanarak sebebi gösterebiliyor.
+    static func matchingKeyword(in messageBody: String) -> String? {
         let body = normalize(messageBody)
         let squeezedBody = squeeze(body)
 
-        return load().contains { keyword in
+        return load().first { keyword in
             let needle = normalize(keyword)
             guard !needle.isEmpty else { return false }
 

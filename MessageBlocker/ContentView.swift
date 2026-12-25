@@ -4,7 +4,16 @@ struct ContentView: View {
     @State private var keywords: [String] = KeywordStore.load()
     @State private var newKeyword: String = ""
     @State private var block0850: Bool = KeywordStore.isBlocking0850()
+    @State private var testText: String = ""
     @FocusState private var inputFocused: Bool
+    @FocusState private var testFocused: Bool
+
+    /// Deneme kutusuna yazılan metne hangi kuralın takıldığı.
+    private var testMatch: String? {
+        let trimmed = testText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        return KeywordStore.matchingKeyword(in: trimmed)
+    }
 
     private var trimmedInput: String {
         newKeyword.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -29,6 +38,7 @@ struct ContentView: View {
                     numberRuleCard
                     addCard
                     rulesCard
+                    testCard
                     footerNote
                 }
                 .padding(.horizontal, 20)
@@ -222,11 +232,75 @@ struct ContentView: View {
 
     // MARK: - Alt bilgi
 
+    // MARK: - Deneme kutusu
+
+    private var testCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Kuralını dene", systemImage: "checkmark.seal")
+                .font(.headline)
+
+            Text("Bir mesaj yaz ya da gelen bir reklamı yapıştır; engellenip engellenmeyeceğini burada görebilirsin.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            TextField("Mesaj metni", text: $testText, axis: .vertical)
+                .lineLimit(2...5)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .focused($testFocused)
+                .padding(12)
+                .background(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(Color.fieldBackground)
+                )
+
+            if !testText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if let matched = testMatch {
+                    testResult(
+                        icon: "nosign",
+                        tint: .red,
+                        title: "Bu mesaj engellenir",
+                        detail: "“\(matched)” kuralına takıldı. İstenmeyen klasörüne düşer, bildirim gelmez."
+                    )
+                } else {
+                    testResult(
+                        icon: "checkmark.circle.fill",
+                        tint: .green,
+                        title: "Bu mesaj sana ulaşır",
+                        detail: "Hiçbir kurala takılmıyor, normal akışında kalır."
+                    )
+                }
+            }
+        }
+        .cardStyle()
+    }
+
+    private func testResult(icon: String, tint: Color, title: String, detail: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: icon)
+                .foregroundStyle(tint)
+                .font(.title3)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(tint.opacity(0.12))
+        )
+    }
+
     private var footerNote: some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "info.circle.fill")
                 .foregroundStyle(Color.accentBlue)
-            Text("Filtreleme yalnızca bilinmeyen numaralardan gelen SMS'lerde çalışır. Ayarlar yolunu README'de bulabilirsin.")
+            Text("Filtre yalnızca tanımadığın numaralardan gelen SMS'lere bakar. Rehberindeki kişilerden ve daha önce yazıştığın numaralardan gelen mesajlar filtreye hiç uğramaz, engellenemez.\n\nKurala takılan mesaj silinmez: Mesajlar → filtre simgesi → İstenmeyen klasörüne düşer ve bildirim gelmez.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
