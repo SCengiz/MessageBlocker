@@ -13,7 +13,7 @@ targets:
     info:
       path: MessageBlocker/Info.plist
       properties:
-        CFBundleDisplayName: MessageBlocker
+        CFBundleDisplayName: SC Message Blocker
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait

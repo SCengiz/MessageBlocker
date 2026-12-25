@@ -2,49 +2,69 @@ import SwiftUI
 
 struct ContentView: View {
     @State private var keywords: [String] = KeywordStore.load()
+    @State private var safeWords: [String] = KeywordStore.loadSafeWords()
     @State private var newKeyword: String = ""
+    @State private var newSafeWord: String = ""
     @State private var block0850: Bool = KeywordStore.isBlocking0850()
     @State private var blockAds: Bool = KeywordStore.isBlockingAds()
+    @State private var categoryStates: [String: Bool] = Dictionary(
+        uniqueKeysWithValues: KeywordStore.categories.map { ($0.id, KeywordStore.isCategoryEnabled($0.id)) }
+    )
     @State private var testText: String = ""
-    @FocusState private var inputFocused: Bool
-    @FocusState private var testFocused: Bool
 
-    /// Deneme kutusuna yazılan metnin hangi kurala takıldığı.
-    private var testMatch: String? {
+    @FocusState private var keywordFocused: Bool
+    @FocusState private var safeFocused: Bool
+
+    // MARK: - Türetilmiş değerler
+
+    private var enabledCategories: Int {
+        categoryStates.values.filter { $0 }.count
+    }
+
+    private var activeRuleCount: Int {
+        enabledCategories + keywords.count + (block0850 ? 1 : 0) + (blockAds ? 1 : 0)
+    }
+
+    private var trimmedKeyword: String {
+        newKeyword.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var trimmedSafeWord: String {
+        newSafeWord.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var testReason: String? {
         let trimmed = testText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         return KeywordStore.blockReason(sender: nil, body: trimmed)
     }
 
-    private var trimmedInput: String {
-        newKeyword.trimmingCharacters(in: .whitespacesAndNewlines)
+    private var testSafeWord: String? {
+        let trimmed = testText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        return KeywordStore.safeMatch(in: trimmed)
     }
 
-    private var activeRuleCount: Int {
-        keywords.count + (block0850 ? 1 : 0) + (blockAds ? 1 : 0)
-    }
-
-    private var isDuplicate: Bool {
-        !trimmedInput.isEmpty && keywords.contains { $0.caseInsensitiveCompare(trimmedInput) == .orderedSame }
-    }
+    // MARK: - Gövde
 
     var body: some View {
         ZStack {
             BackgroundGradient()
 
             ScrollView {
-                VStack(spacing: 20) {
+                VStack(spacing: 18) {
                     header
                     statusCard
-                    numberRuleCard
-                    addCard
-                    rulesCard
+                    categoriesCard
+                    otherRulesCard
+                    keywordsCard
+                    safeWordsCard
                     testCard
                     footerNote
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 12)
-                .padding(.bottom, 40)
+                .padding(.horizontal, 18)
+                .padding(.top, 6)
+                .padding(.bottom, 44)
             }
             .scrollDismissesKeyboard(.interactively)
         }
@@ -53,54 +73,52 @@ struct ContentView: View {
     // MARK: - Başlık
 
     private var header: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 10) {
             ZStack {
                 Circle()
                     .fill(
-                        LinearGradient(
-                            colors: [Color.accentBlue, Color.accentViolet],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
+                        LinearGradient(colors: [Color.accentBlue, Color.accentViolet],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing)
                     )
-                    .frame(width: 76, height: 76)
-                    .shadow(color: Color.accentViolet.opacity(0.35), radius: 16, y: 8)
+                    .frame(width: 66, height: 66)
+                    .shadow(color: Color.accentViolet.opacity(0.35), radius: 12, y: 5)
 
-                Image(systemName: "shield.lefthalf.filled")
-                    .font(.system(size: 34, weight: .semibold))
+                Image(systemName: "bubble.left.slash.fill")
+                    .font(.system(size: 28, weight: .semibold))
                     .foregroundStyle(.white)
             }
 
-            Text("MessageBlocker")
-                .font(.system(size: 28, weight: .bold, design: .rounded))
+            Text("SC Message Blocker")
+                .font(.title2.weight(.bold))
 
-            Text("İstenmeyen mesajları sen görmeden ayıklar")
-                .font(.subheadline)
+            Text("İstemediğin mesajlar sana hiç ulaşmadan İstenmeyen'e gider")
+                .font(.footnote)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
         }
-        .padding(.top, 8)
+        .padding(.top, 10)
+        .padding(.bottom, 2)
     }
 
-    // MARK: - Durum kartı
+    // MARK: - Durum
 
     private var statusCard: some View {
         HStack(spacing: 16) {
             ZStack {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Color.accentBlue.opacity(0.15))
-                    .frame(width: 46, height: 46)
-                Image(systemName: "line.3.horizontal.decrease.circle.fill")
-                    .font(.system(size: 22, weight: .semibold))
+                Circle()
+                    .fill(Color.accentBlue.opacity(0.12))
+                    .frame(width: 58, height: 58)
+                Text("\(activeRuleCount)")
+                    .font(.title2.weight(.bold))
                     .foregroundStyle(Color.accentBlue)
             }
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text("\(activeRuleCount) kural aktif")
+            VStack(alignment: .leading, spacing: 4) {
+                Text(activeRuleCount == 0 ? "Hiç kural yok" : "kural aktif")
                     .font(.headline)
                 Text(activeRuleCount == 0
-                     ? "Henüz hiçbir mesaj engellenmiyor"
-                     : "Eşleşen mesajlar İstenmeyen'e taşınır")
+                     ? "Aşağıdan bir grup aç ya da kendi kelimeni ekle."
+                     : "\(enabledCategories) hazır grup, \(keywords.count) kendi kelimen.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -111,183 +129,222 @@ struct ContentView: View {
         .cardStyle()
     }
 
-    // MARK: - Numara kuralı
+    // MARK: - Hazır kural grupları
 
-    private var numberRuleCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label("Numara kuralı", systemImage: "phone.down")
-                .font(.subheadline.weight(.semibold))
+    private var categoriesCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            sectionTitle("Hazır kural grupları", icon: "square.grid.2x2.fill")
+
+            Text("Her grup, o türe ait onlarca kelimeyi birden kapsar. Tek tek kelime girmene gerek yok.")
+                .font(.caption)
                 .foregroundStyle(.secondary)
 
-            Toggle(isOn: $block0850) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("0850 ile başlayan numaralar")
-                        .font(.body.weight(.medium))
-                    Text("Bu numaralardan gelen SMS'ler engellenir")
-                        .font(.caption)
+            ForEach(Array(KeywordStore.categories.enumerated()), id: \.element.id) { index, category in
+                if index > 0 { Divider() }
+                categoryRow(category)
+            }
+        }
+        .padding(16)
+        .cardStyle()
+    }
+
+    private func categoryRow(_ category: BlockCategory) -> some View {
+        Toggle(isOn: categoryBinding(category.id)) {
+            HStack(spacing: 12) {
+                Image(systemName: category.systemImage)
+                    .font(.system(size: 15))
+                    .foregroundStyle(Color.accentBlue)
+                    .frame(width: 30, height: 30)
+                    .background(Circle().fill(Color.accentBlue.opacity(0.10)))
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(category.title)
+                        .font(.subheadline.weight(.medium))
+                    Text(category.detail)
+                        .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
             }
-            .tint(Color.accentBlue)
-            .onChange(of: block0850) { _, newValue in
-                KeywordStore.setBlocking0850(newValue)
-            }
+        }
+        .tint(Color.accentBlue)
+    }
 
-            Divider()
+    private func categoryBinding(_ id: String) -> Binding<Bool> {
+        Binding(
+            get: { categoryStates[id] ?? true },
+            set: { newValue in
+                categoryStates[id] = newValue
+                KeywordStore.setCategory(id, enabled: newValue)
+            }
+        )
+    }
+
+    // MARK: - Diğer kurallar
+
+    private var otherRulesCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            sectionTitle("Diğer kurallar", icon: "slider.horizontal.3")
 
             Toggle(isOn: $blockAds) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Ticari reklam SMS'leri")
-                        .font(.body.weight(.medium))
-                    Text("Reklam SMS'leri yasa gereği içinde bir ret satırı taşır (“Red … yaz … gönder”, “İYS”). Bu satırı taşıyan mesajlar, markası ne olursa olsun engellenir. Banka kodu, kargo ve randevu mesajlarında bu satır bulunmaz.")
-                        .font(.caption)
+                        .font(.subheadline.weight(.medium))
+                    Text("Reklam SMS'leri yasa gereği bir ret satırı taşır (“Red … yaz … gönder”, “İYS”). Bu satırı taşıyan mesaj, markası ne olursa olsun engellenir.")
+                        .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
             }
             .tint(Color.accentBlue)
-            .onChange(of: blockAds) { _, newValue in
-                KeywordStore.setBlockingAds(newValue)
+            .onChange(of: blockAds) { _, value in KeywordStore.setBlockingAds(value) }
+
+            Divider()
+
+            Toggle(isOn: $block0850) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("0850 ile başlayan numaralar")
+                        .font(.subheadline.weight(.medium))
+                    Text("Bu numaralardan gelen SMS'ler engellenir. Bazı kurumlar da 0850 kullandığı için varsayılan olarak kapalı.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
             }
+            .tint(Color.accentBlue)
+            .onChange(of: block0850) { _, value in KeywordStore.setBlocking0850(value) }
         }
         .padding(16)
         .cardStyle()
     }
 
-    // MARK: - Kelime ekleme
+    // MARK: - Kendi kelimelerin
 
-    private var addCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label("Yeni kelime ekle", systemImage: "plus.circle")
-                .font(.subheadline.weight(.semibold))
+    private var keywordsCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            sectionTitle("Kendi kelimelerin", icon: "textformat.abc")
+
+            Text("Bu kelimelerden biri geçen mesaj engellenir. Büyük/küçük harf, Türkçe karakter ve m3t1n2 gibi bozuk yazımlar da yakalanır.")
+                .font(.caption)
                 .foregroundStyle(.secondary)
 
             HStack(spacing: 10) {
-                TextField("örn. metin2", text: $newKeyword)
-                    .textFieldStyle(.plain)
-                    .autocorrectionDisabled()
+                TextField("Örnek: metin2", text: $newKeyword)
                     .textInputAutocapitalization(.never)
-                    .focused($inputFocused)
+                    .autocorrectionDisabled()
+                    .focused($keywordFocused)
                     .submitLabel(.done)
                     .onSubmit(addKeyword)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 12)
-                    .background(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(Color.fieldBackground)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .stroke(inputFocused ? Color.accentBlue.opacity(0.6) : Color.clear, lineWidth: 1.5)
-                    )
+                    .padding(12)
+                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.fieldBackground))
 
                 Button(action: addKeyword) {
-                    Image(systemName: "arrow.up")
-                        .font(.system(size: 17, weight: .bold))
+                    Image(systemName: "plus")
+                        .font(.system(size: 16, weight: .bold))
                         .foregroundStyle(.white)
                         .frame(width: 44, height: 44)
                         .background(
                             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .fill(
-                                    LinearGradient(
-                                        colors: [Color.accentBlue, Color.accentViolet],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    )
-                                )
+                                .fill(canAddKeyword ? Color.accentBlue : Color.accentBlue.opacity(0.35))
                         )
                 }
-                .disabled(trimmedInput.isEmpty || isDuplicate)
-                .opacity(trimmedInput.isEmpty || isDuplicate ? 0.4 : 1)
+                .buttonStyle(.plain)
+                .disabled(!canAddKeyword)
             }
-
-            if isDuplicate {
-                Label("Bu kelime zaten listede", systemImage: "exclamationmark.circle.fill")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                    .transition(.opacity)
-            }
-        }
-        .padding(16)
-        .cardStyle()
-        .animation(.easeInOut(duration: 0.2), value: isDuplicate)
-    }
-
-    // MARK: - Kural listesi
-
-    private var rulesCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Label("Engellenen kelimeler", systemImage: "nosign")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
 
             if keywords.isEmpty {
-                VStack(spacing: 8) {
-                    Image(systemName: "tray")
-                        .font(.system(size: 28))
-                        .foregroundStyle(.tertiary)
-                    Text("Henüz kural eklenmedi")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 24)
+                emptyHint("Henüz kendi kelimen yok.")
             } else {
                 FlowLayout(spacing: 8) {
-                    ForEach(keywords, id: \.self) { keyword in
-                        KeywordChip(text: keyword) {
-                            delete(keyword)
-                        }
+                    ForEach(keywords, id: \.self) { word in
+                        KeywordChip(text: word) { removeKeyword(word) }
                     }
                 }
             }
         }
         .padding(16)
         .cardStyle()
-        .animation(.spring(response: 0.35, dampingFraction: 0.8), value: keywords)
     }
 
-    // MARK: - Alt bilgi
+    // MARK: - Güvenli liste
+
+    private var safeWordsCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            sectionTitle("Bunlar hep gelsin", icon: "checkmark.shield.fill", tint: .green)
+
+            Text("Bu kelimelerden biri geçen mesaj hiçbir kural tarafından engellenmez. Faturan ve kargon kaybolmasın diye tüm kuralların üstündedir.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            HStack(spacing: 10) {
+                TextField("Örnek: fatura", text: $newSafeWord)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .focused($safeFocused)
+                    .submitLabel(.done)
+                    .onSubmit(addSafeWord)
+                    .padding(12)
+                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.fieldBackground))
+
+                Button(action: addSafeWord) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 44, height: 44)
+                        .background(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(canAddSafeWord ? Color.green : Color.green.opacity(0.35))
+                        )
+                }
+                .buttonStyle(.plain)
+                .disabled(!canAddSafeWord)
+            }
+
+            if safeWords.isEmpty {
+                emptyHint("Güvenli liste boş — her mesaj kurallara tabi.")
+            } else {
+                FlowLayout(spacing: 8) {
+                    ForEach(safeWords, id: \.self) { word in
+                        KeywordChip(text: word) { removeSafeWord(word) }
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .cardStyle()
+    }
 
     // MARK: - Deneme kutusu
 
     private var testCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("Kuralını dene", systemImage: "checkmark.seal")
-                .font(.headline)
+            sectionTitle("Kuralını dene", icon: "checkmark.seal.fill")
 
-            Text("Bir mesaj yaz ya da gelen bir reklamı yapıştır; engellenip engellenmeyeceğini burada görebilirsin.")
+            Text("Bir mesaj yaz ya da gelen bir reklamı yapıştır; engellenip engellenmeyeceğini burada görürsün.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
             TextField("Mesaj metni", text: $testText, axis: .vertical)
-                .lineLimit(2...5)
+                .lineLimit(2...6)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-                .focused($testFocused)
                 .padding(12)
-                .background(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(Color.fieldBackground)
-                )
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.fieldBackground))
 
             if !testText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                if let matched = testMatch {
-                    testResult(
-                        icon: "nosign",
-                        tint: .red,
-                        title: "Bu mesaj engellenir",
-                        detail: "\(matched). İstenmeyen klasörüne düşer, bildirim gelmez."
-                    )
+                if let reason = testReason {
+                    testResult(icon: "nosign", tint: .red,
+                               title: "Bu mesaj engellenir",
+                               detail: "\(reason). İstenmeyen klasörüne düşer, bildirim gelmez.")
+                } else if let safe = testSafeWord {
+                    testResult(icon: "checkmark.shield.fill", tint: .green,
+                               title: "Bu mesaj sana ulaşır",
+                               detail: "Güvenli listendeki “\(safe)” kelimesi geçiyor, hiçbir kural engelleyemez.")
                 } else {
-                    testResult(
-                        icon: "checkmark.circle.fill",
-                        tint: .green,
-                        title: "Bu mesaj sana ulaşır",
-                        detail: "Hiçbir kurala takılmıyor, normal akışında kalır."
-                    )
+                    testResult(icon: "checkmark.circle.fill", tint: .green,
+                               title: "Bu mesaj sana ulaşır",
+                               detail: "Hiçbir kurala takılmıyor, normal akışında kalır.")
                 }
             }
         }
+        .padding(16)
         .cardStyle()
     }
 
@@ -297,50 +354,82 @@ struct ContentView: View {
                 .foregroundStyle(tint)
                 .font(.title3)
             VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(.subheadline.weight(.semibold))
-                Text(detail)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Text(title).font(.subheadline.weight(.semibold))
+                Text(detail).font(.caption).foregroundStyle(.secondary)
             }
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(tint.opacity(0.12))
-        )
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(tint.opacity(0.12)))
     }
+
+    // MARK: - Alt bilgi
 
     private var footerNote: some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "info.circle.fill")
                 .foregroundStyle(Color.accentBlue)
-            Text("Filtre yalnızca tanımadığın numaralardan gelen SMS'lere bakar. Rehberindeki kişilerden ve daha önce yazıştığın numaralardan gelen mesajlar filtreye hiç uğramaz, engellenemez.\n\nKurala takılan mesaj silinmez: Mesajlar → filtre simgesi → İstenmeyen klasörüne düşer ve bildirim gelmez.")
+            Text("Filtre yalnızca tanımadığın numaralardan gelen SMS'lere bakar. Rehberindeki kişilerden ve daha önce yazıştığın numaralardan gelen mesajlar filtreye hiç uğramaz, engellenemez.\n\nKurala takılan mesaj silinmez: Mesajlar → filtre simgesi → İstenmeyen klasöründe durur.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color.accentBlue.opacity(0.08))
-        )
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.accentBlue.opacity(0.08)))
+    }
+
+    // MARK: - Küçük parçalar
+
+    private func sectionTitle(_ text: String, icon: String, tint: Color = Color.accentBlue) -> some View {
+        Label {
+            Text(text).font(.headline)
+        } icon: {
+            Image(systemName: icon).foregroundStyle(tint)
+        }
+    }
+
+    private func emptyHint(_ text: String) -> some View {
+        Text(text)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 6)
     }
 
     // MARK: - İşlemler
 
+    private var canAddKeyword: Bool {
+        !trimmedKeyword.isEmpty &&
+        !keywords.contains { $0.caseInsensitiveCompare(trimmedKeyword) == .orderedSame }
+    }
+
+    private var canAddSafeWord: Bool {
+        !trimmedSafeWord.isEmpty &&
+        !safeWords.contains { $0.caseInsensitiveCompare(trimmedSafeWord) == .orderedSame }
+    }
+
     private func addKeyword() {
-        let trimmed = trimmedInput
-        guard !trimmed.isEmpty, !isDuplicate else { return }
-        keywords.append(trimmed)
+        guard canAddKeyword else { return }
+        keywords.append(trimmedKeyword)
         KeywordStore.save(keywords)
         newKeyword = ""
     }
 
-    private func delete(_ keyword: String) {
-        keywords.removeAll { $0 == keyword }
+    private func removeKeyword(_ word: String) {
+        keywords.removeAll { $0 == word }
         KeywordStore.save(keywords)
+    }
+
+    private func addSafeWord() {
+        guard canAddSafeWord else { return }
+        safeWords.append(trimmedSafeWord)
+        KeywordStore.saveSafeWords(safeWords)
+        newSafeWord = ""
+    }
+
+    private func removeSafeWord(_ word: String) {
+        safeWords.removeAll { $0 == word }
+        KeywordStore.saveSafeWords(safeWords)
     }
 }
 
